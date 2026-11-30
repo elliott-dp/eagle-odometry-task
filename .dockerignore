@@ -1,0 +1,9 @@
+# The image only needs the two packages and the scripts in docker/. Everything else
+# (build output, recordings of hundreds of MB, IDE folders) would only slow the build down.
+*
+!docker
+!eagle_perception/src/lidar_odometry
+!eagle_perception/src/lidar_odometry_interfaces
+**/cmake-build-*
+**/.idea
+**/.DS_Store

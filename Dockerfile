@@ -1,4 +1,9 @@
-FROM ros:humble
+# Two images from one file:
+#   docker build -t eagle-odometry .                  the odometry built and ready to run (run.sh uses it)
+#   docker build --target dev -t ros-humble-dev .     the development image, without the code (CLion)
+
+# ---------- dev: ROS 2 Humble with the tools to build and debug the code ----------
+FROM ros:humble AS dev
 
 ENV ROS_DISTRO=humble \
     ROS_VERSION=2 \
@@ -37,4 +42,30 @@ RUN groupadd --gid ${USER_GID} ${USERNAME} \
 
 USER ${USERNAME}
 WORKDIR /home/${USERNAME}/ws
+CMD ["bash"]
+
+# ---------- runtime (the default): the dev image with the odometry built in ----------
+FROM dev AS runtime
+ARG USERNAME=eagle
+
+USER root
+# Bags recorded as .mcap need this storage plugin (Humble only ships sqlite3 by default).
+# /tmp/.X11-unix: where Xephyr puts its socket when RViz is drawn inside the container (macOS).
+RUN apt-get update && apt-get install -y --no-install-recommends ros-humble-rosbag2-storage-mcap \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p -m 1777 /tmp/.X11-unix
+COPY docker/entrypoint.sh docker/run_in_container.sh /opt/eagle/
+RUN chmod 755 /opt/eagle/*.sh
+
+USER ${USERNAME}
+COPY --chown=${USERNAME}:${USERNAME} eagle_perception/src /home/${USERNAME}/ws/src
+# PCL makes each compiler process need about 1.5 GB: one at a time fits a 4 GB Docker VM.
+# With more memory: docker build --build-arg BUILD_JOBS=4 -t eagle-odometry .
+ARG BUILD_JOBS=1
+RUN . /opt/ros/humble/setup.sh \
+    && MAKEFLAGS=-j${BUILD_JOBS} colcon build --parallel-workers 1 --event-handlers console_cohesion+ \
+         --cmake-args -DCMAKE_BUILD_TYPE=Release \
+    && rm -rf build log
+
+ENTRYPOINT ["/opt/eagle/entrypoint.sh"]
 CMD ["bash"]
